@@ -2867,12 +2867,7 @@ initialize();
 
     try {
       // Uses your existing Supabase connection.
-      const client =
-        typeof supabaseClient !== "undefined"
-          ? supabaseClient
-          : typeof sb !== "undefined"
-            ? sb
-            : null;
+       const client = db;
 
       if (!client) {
         throw new Error(
@@ -2913,6 +2908,9 @@ initialize();
         "✅ Document uploaded successfully!";
 
       fileInput.value = "";
+      if (window.apLoadDocuments) {
+  await window.apLoadDocuments();
+}
 
     } catch (error) {
       status.textContent =
@@ -2921,6 +2919,211 @@ initialize();
       uploadButton.disabled = false;
     }
   });
+})();
+</script>
+
+<!-- MY UPLOADED DOCUMENTS -->
+<section id="ap-document-library" style="
+  max-width:850px;
+  margin:20px auto 40px;
+  padding:25px;
+  border-radius:20px;
+  background:#102b22;
+  border:1px solid #315747;
+  color:white;
+  font-family:Arial,sans-serif;
+">
+  <h2>📂 My Uploaded Documents</h2>
+
+  <p style="color:#c5d7ce;">
+    Your saved files will appear here.
+  </p>
+
+  <button
+    type="button"
+    id="ap-refresh-documents"
+    style="
+      background:#c8ff62;
+      color:#102b22;
+      border:0;
+      border-radius:10px;
+      padding:10px 18px;
+      font-weight:bold;
+      cursor:pointer;
+      margin-bottom:15px;
+    "
+  >
+    Refresh Documents
+  </button>
+
+  <div id="ap-document-list" aria-live="polite">
+    Loading documents...
+  </div>
+</section>
+
+<script>
+(() => {
+  const bucket = "application-documents";
+
+  const list =
+    document.getElementById("ap-document-list");
+
+  const refreshButton =
+    document.getElementById("ap-refresh-documents");
+
+  async function loadDocuments() {
+    list.textContent = "Loading documents...";
+
+    try {
+      const client = db;
+
+      if (!client) {
+        throw new Error("Supabase connection not found.");
+      }
+
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        list.textContent =
+          "Please sign in to see your documents.";
+        return;
+      }
+
+      const userId = authData.user.id;
+
+      const { data: files, error } =
+        await client.storage
+          .from(bucket)
+          .list(userId, {
+            limit: 100,
+            sortBy: {
+              column: "created_at",
+              order: "desc"
+            }
+          });
+
+      if (error) throw error;
+
+      list.replaceChildren();
+
+      if (!files || files.length === 0) {
+        list.textContent =
+          "No documents uploaded yet.";
+        return;
+      }
+
+      for (const file of files) {
+        if (!file.id) continue;
+
+        const filePath = userId + "/" + file.name;
+
+        const card = document.createElement("div");
+        card.style.cssText = `
+          background:#18392c;
+          border:1px solid #315747;
+          border-radius:14px;
+          padding:16px;
+          margin:10px 0;
+          overflow-wrap:anywhere;
+        `;
+
+        const name = document.createElement("strong");
+        name.textContent = "📄 " + file.name;
+
+        const buttons = document.createElement("div");
+        buttons.style.cssText = `
+          display:flex;
+          flex-wrap:wrap;
+          gap:10px;
+          margin-top:12px;
+        `;
+
+        const openButton =
+          document.createElement("button");
+
+        openButton.textContent = "Open / Download";
+
+        openButton.style.cssText = `
+          background:#c8ff62;
+          color:#102b22;
+          border:0;
+          padding:10px 14px;
+          border-radius:9px;
+          cursor:pointer;
+          font-weight:bold;
+        `;
+
+        openButton.onclick = async () => {
+          const { data, error: urlError } =
+            await client.storage
+              .from(bucket)
+              .createSignedUrl(filePath, 60);
+
+          if (urlError) {
+            alert(urlError.message);
+            return;
+          }
+
+          window.open(
+            data.signedUrl,
+            "_blank",
+            "noopener,noreferrer"
+          );
+        };
+
+        const deleteButton =
+          document.createElement("button");
+
+        deleteButton.textContent = "Delete";
+
+        deleteButton.style.cssText = `
+          background:#6b2626;
+          color:white;
+          border:0;
+          padding:10px 14px;
+          border-radius:9px;
+          cursor:pointer;
+          font-weight:bold;
+        `;
+
+        deleteButton.onclick = async () => {
+          if (!confirm("Delete this document?")) {
+            return;
+          }
+
+          const { error: deleteError } =
+            await client.storage
+              .from(bucket)
+              .remove([filePath]);
+
+          if (deleteError) {
+            alert(deleteError.message);
+            return;
+          }
+
+          await loadDocuments();
+        };
+
+        buttons.append(openButton, deleteButton);
+        card.append(name, buttons);
+        list.appendChild(card);
+      }
+
+    } catch (error) {
+      list.textContent =
+        "❌ " + error.message;
+    }
+  }
+
+  refreshButton.addEventListener(
+    "click",
+    loadDocuments
+  );
+
+  window.apLoadDocuments = loadDocuments;
+
+  loadDocuments();
 })();
 </script>
 
