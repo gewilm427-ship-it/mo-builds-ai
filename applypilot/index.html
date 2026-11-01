@@ -2761,5 +2761,170 @@ initialize();
   </a>
 </div>
 
+<!-- APPLY PILOT DOCUMENT UPLOAD -->
+
+<section id="ap-documents" style="
+  max-width:850px;
+  margin:40px auto;
+  padding:28px;
+  border-radius:20px;
+  background:#102b22;
+  color:white;
+  font-family:Arial,sans-serif;
+  border:1px solid #315747;
+">
+  <h2>📁 My Application Documents</h2>
+
+  <p style="color:#c5d7ce;">
+    Upload essays, transcripts, and other
+    college application documents.
+  </p>
+
+  <input
+    id="ap-file-input"
+    type="file"
+    accept=".pdf,.docx,.jpg,.jpeg,.png"
+    style="display:block;margin:20px 0;"
+  >
+
+  <p style="font-size:13px;color:#c5d7ce;">
+    Allowed: PDF, DOCX, JPG, PNG.
+    Maximum size: 10 MB.
+  </p>
+
+  <button
+    id="ap-upload-button"
+    type="button"
+    style="
+      background:#c8ff62;
+      color:#102b22;
+      border:0;
+      border-radius:12px;
+      padding:14px 24px;
+      font-weight:bold;
+      cursor:pointer;
+    "
+  >
+    Upload Document
+  </button>
+
+  <p id="ap-upload-status"
+     role="status"
+     style="margin-top:15px;">
+  </p>
+</section>
+
+<script>
+(() => {
+  const fileInput =
+    document.getElementById("ap-file-input");
+
+  const uploadButton =
+    document.getElementById("ap-upload-button");
+
+  const status =
+    document.getElementById("ap-upload-status");
+
+  const allowed = {
+    ".pdf": "application/pdf",
+    ".docx":
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png"
+  };
+
+  const maxSize = 10 * 1024 * 1024;
+
+  uploadButton.addEventListener("click", async () => {
+    const file = fileInput.files[0];
+
+    if (!file) {
+      status.textContent = "Please choose a file.";
+      return;
+    }
+
+    const extension =
+      "." + file.name.split(".").pop().toLowerCase();
+
+    if (
+      !allowed[extension] ||
+      file.type !== allowed[extension]
+    ) {
+      status.textContent =
+        "❌ This file type is not allowed.";
+      return;
+    }
+
+    if (file.size > maxSize) {
+      status.textContent =
+        "❌ File must be 10 MB or smaller.";
+      return;
+    }
+
+    uploadButton.disabled = true;
+    status.textContent = "Uploading...";
+
+    try {
+      // Uses your existing Supabase connection.
+      const client =
+        typeof supabaseClient !== "undefined"
+          ? supabaseClient
+          : typeof sb !== "undefined"
+            ? sb
+            : null;
+
+      if (!client) {
+        throw new Error(
+          "Supabase connection not found. " +
+          "Check your client variable name."
+        );
+      }
+
+      const { data, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !data.user) {
+        throw new Error(
+          "Please sign in before uploading."
+        );
+      }
+
+      const userId = data.user.id;
+
+      const filePath =
+        userId + "/" +
+        crypto.randomUUID() +
+        extension;
+
+      const { error: uploadError } =
+        await client.storage
+          .from("application-documents")
+          .upload(filePath, file, {
+            contentType: file.type,
+            upsert: false
+          });
+
+      if (uploadError) {
+        throw uploadError;
+      }
+
+      status.textContent =
+        "✅ Document uploaded successfully!";
+
+      fileInput.value = "";
+
+    } catch (error) {
+      status.textContent =
+        "❌ " + error.message;
+    } finally {
+      uploadButton.disabled = false;
+    }
+  });
+})();
+</script>
+
+<!-- END APPLY PILOT DOCUMENT UPLOAD -->
+
 </body>
 </html>
