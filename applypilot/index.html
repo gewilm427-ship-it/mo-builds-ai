@@ -3129,5 +3129,475 @@ initialize();
 
 <!-- END APPLY PILOT DOCUMENT UPLOAD -->
 
+<script>
+(() => {
+
+  const nav = document.querySelector('#appPage nav');
+
+  const button = document.createElement('button');
+  button.dataset.page = 'community';
+  button.textContent = 'Community & roles';
+  nav.append(button);
+
+  const panel = document.createElement('section');
+  panel.id = 'community';
+  panel.className = 'section';
+
+  panel.innerHTML = `
+    <h1>Community Tips</h1>
+
+    <div class="card">
+
+      <p id="apRole">Checking role...</p>
+      <p id="apMsg" role="status"></p>
+
+      <textarea
+        id="apTip"
+        maxlength="2000"
+        placeholder="Share a college application tip"
+        style="width:100%;min-height:90px"
+      ></textarea>
+
+      <button class="btn" id="apPublish">
+        Publish tip
+      </button>
+
+      <button class="btn secondary" id="apRefresh">
+        Refresh
+      </button>
+
+    </div>
+
+    <div id="apPosts"></div>
+
+    <div class="card" id="apStaff" hidden>
+
+      <h2>Moderation panel</h2>
+
+      <div id="apReports"></div>
+
+    </div>
+
+    <div class="card" id="apAdmin" hidden>
+
+      <h2>Admin panel</h2>
+
+      <input
+        id="apUid"
+        placeholder="Moderator user UID"
+      >
+
+      <button class="btn" id="apAdd">
+        Assign moderator
+      </button>
+
+      <div id="apMods"></div>
+
+    </div>
+  `;
+
+  document.querySelector('#appPage main').append(panel);
+
+  const el = id => document.getElementById(id);
+
+  let generation = 0;
+
+  function msg(text) {
+    el('apMsg').textContent = text;
+  }
+
+  function check(result) {
+
+    if (result.error) {
+      throw result.error;
+    }
+
+    return result.data;
+  }
+
+  function action(label, fn) {
+
+    const b = document.createElement('button');
+
+    b.className = 'btn secondary';
+    b.textContent = label;
+
+    b.onclick = async () => {
+
+      b.disabled = true;
+
+      try {
+
+        await fn();
+        await load();
+
+      } catch (error) {
+
+        msg(error.message);
+
+      } finally {
+
+        b.disabled = false;
+
+      }
+    };
+
+    return b;
+  }
+
+  function card(parent, text) {
+
+    const d = document.createElement('div');
+    d.className = 'card';
+
+    const p = document.createElement('p');
+    p.textContent = text;
+
+    d.append(p);
+    parent.append(d);
+
+    return d;
+  }
+
+  function clear() {
+
+    generation++;
+
+    for (const id of [
+      'apPosts',
+      'apReports',
+      'apMods'
+    ]) {
+      el(id).replaceChildren();
+    }
+
+    el('apStaff').hidden = true;
+    el('apAdmin').hidden = true;
+
+    el('apRole').textContent = 'Checking role...';
+
+    el('apTip').value = '';
+    el('apUid').value = '';
+
+    msg('');
+  }
+
+  async function load() {
+
+    const g = ++generation;
+
+    try {
+
+      if (!db) {
+        throw Error('Supabase unavailable');
+      }
+
+      const u = check(
+        await db.auth.getUser()
+      ).user;
+
+      if (!u) {
+        throw Error('Sign in first');
+      }
+
+      const [a, m, p, h] = await Promise.all([
+
+        db.from('admins')
+          .select('user_id')
+          .eq('user_id', u.id),
+
+        db.from('moderators')
+          .select('user_id')
+          .eq('user_id', u.id),
+
+        db.from('posts')
+          .select('*')
+          .order('created_at', {
+            ascending: false
+          }),
+
+        db.from('hidden_posts')
+          .select('post_id')
+
+      ]);
+
+      const admin = check(a).length > 0;
+
+      const staff =
+        admin || check(m).length > 0;
+
+      const posts = check(p);
+
+      const hidden = new Set(
+        check(h).map(x => x.post_id)
+      );
+
+      if (g !== generation) return;
+
+      el('apRole').textContent =
+        'Your role: ' +
+        (admin
+          ? 'Admin'
+          : staff
+            ? 'Moderator'
+            : 'User');
+
+      el('apStaff').hidden = !staff;
+      el('apAdmin').hidden = !admin;
+
+      el('apPosts').replaceChildren();
+
+      // COMMUNITY POSTS
+
+      for (const post of posts) {
+
+        if (hidden.has(post.id)) continue;
+
+        const d = card(
+          el('apPosts'),
+          post.content
+        );
+
+        d.append(
+          action('Report', async () => {
+
+            const reason = prompt(
+              'Reason for reporting'
+            );
+
+            if (reason?.trim()) {
+
+              check(
+                await db.from('reports')
+                  .insert({
+                    post_id: post.id,
+                    reason: reason.trim()
+                  })
+              );
+
+            }
+          })
+        );
+
+        // USERS CAN DELETE THEIR OWN POSTS
+
+        if (post.user_id === u.id) {
+
+          d.append(
+            action('Delete my tip', async () => {
+
+              if (confirm('Delete this tip?')) {
+
+                check(
+                  await db.from('posts')
+                    .delete()
+                    .eq('id', post.id)
+                );
+
+              }
+            })
+          );
+
+        }
+
+        // MODERATORS AND ADMINS CAN HIDE POSTS
+
+        if (staff) {
+
+          d.append(
+            action('Hide tip', async () => {
+
+              check(
+                await db.from('hidden_posts')
+                  .insert({
+                    post_id: post.id
+                  })
+              );
+
+            })
+          );
+
+        }
+      }
+
+      // MODERATION PANEL
+
+      if (staff) {
+
+        const reports = check(
+          await db.from('reports').select('*')
+        );
+
+        if (g !== generation) return;
+
+        el('apReports').replaceChildren();
+
+        for (const r of reports) {
+
+          const post = posts.find(
+            p => p.id === r.post_id
+          );
+
+          const d = card(
+            el('apReports'),
+
+            r.reason + ' — ' +
+            (post?.content || 'Post unavailable') +
+            (hidden.has(r.post_id)
+              ? ' (hidden)'
+              : '')
+          );
+
+          if (!hidden.has(r.post_id)) {
+
+            d.append(
+              action('Hide reported tip', async () => {
+
+                check(
+                  await db.from('hidden_posts')
+                    .insert({
+                      post_id: r.post_id
+                    })
+                );
+
+              })
+            );
+
+          }
+        }
+      }
+
+      // ADMIN PANEL
+
+      if (admin) {
+
+        const mods = check(
+          await db.from('moderators')
+            .select('user_id')
+        );
+
+        if (g !== generation) return;
+
+        el('apMods').replaceChildren();
+
+        for (const mod of mods) {
+
+          const d = card(
+            el('apMods'),
+            mod.user_id
+          );
+
+          d.append(
+            action('Remove moderator', async () => {
+
+              check(
+                await db.from('moderators')
+                  .delete()
+                  .eq('user_id', mod.user_id)
+              );
+
+            })
+          );
+
+        }
+      }
+
+    } catch (error) {
+
+      if (g === generation) {
+        msg(error.message);
+      }
+
+    }
+  }
+
+  // OPEN COMMUNITY PAGE
+
+  button.onclick = () => {
+
+    openPage('community');
+    load();
+
+  };
+
+  el('apRefresh').onclick = load;
+
+  // PUBLISH A COMMUNITY TIP
+
+  el('apPublish').onclick = async () => {
+
+    try {
+
+      const content =
+        el('apTip').value.trim();
+
+      if (!content) return;
+
+      check(
+        await db.from('posts')
+          .insert({ content })
+      );
+
+      el('apTip').value = '';
+
+      msg('Tip published');
+
+      await load();
+
+    } catch (error) {
+
+      msg(error.message);
+
+    }
+  };
+
+  // ASSIGN A MODERATOR
+
+  el('apAdd').onclick = async () => {
+
+    try {
+
+      check(
+        await db.from('moderators')
+          .insert({
+            user_id: el('apUid').value.trim()
+          })
+      );
+
+      el('apUid').value = '';
+
+      await load();
+
+    } catch (error) {
+
+      msg(error.message);
+
+    }
+  };
+
+  // CLEAR ROLE INFORMATION WHEN ACCOUNT CHANGES
+
+  if (db) {
+
+    db.auth.onAuthStateChange((event) => {
+
+      if (
+        event === 'SIGNED_OUT' ||
+        event === 'SIGNED_IN'
+      ) {
+
+        clear();
+
+      }
+
+    });
+
+  }
+
+})();
+</script>
+</body>
+</html>
+
 </body>
 </html>
