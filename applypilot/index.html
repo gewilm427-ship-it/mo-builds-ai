@@ -3596,8 +3596,389 @@ initialize();
 
 })();
 </script>
-</body>
-</html>
+
+<style>
+html.ap-dark {
+  color-scheme: dark;
+  background: #101814;
+}
+
+html.ap-dark body,
+html.ap-dark main,
+html.ap-dark .section {
+  background: #101814 !important;
+  color: #e4eee7 !important;
+}
+
+html.ap-dark .card,
+html.ap-dark input,
+html.ap-dark textarea,
+html.ap-dark select,
+html.ap-dark dialog {
+  background: #1c2b23 !important;
+  color: #e4eee7 !important;
+  border-color: #385345 !important;
+}
+
+html.ap-dark h1,
+html.ap-dark h2,
+html.ap-dark h3,
+html.ap-dark p,
+html.ap-dark label {
+  color: #e4eee7 !important;
+}
+
+#apSettings {
+  margin-top: 24px;
+  padding: 24px;
+}
+
+#apSettings button {
+  margin: 8px 0;
+  padding: 12px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+#apDeleteData {
+  background: #b91c1c;
+  color: white;
+  border: none;
+}
+
+#apPrivacy {
+  max-width: 600px;
+  width: 85%;
+  padding: 28px;
+  border-radius: 16px;
+  border: 1px solid #aaa;
+}
+
+#apPrivacy::backdrop {
+  background: rgba(0,0,0,.65);
+}
+</style>
+
+<script>
+(() => {
+
+  const settings = document.createElement('div');
+
+  settings.id = 'apSettings';
+  settings.className = 'card';
+
+  settings.innerHTML = `
+    <h2>Settings & Privacy</h2>
+
+    <h3>Appearance</h3>
+    <p>Choose your preferred website theme.</p>
+
+    <button class="btn" id="apDarkToggle">
+      Dark mode
+    </button>
+
+    <hr>
+
+    <h3>Privacy</h3>
+    <p>Learn how ApplyPilot uses your information.</p>
+
+    <a href="#privacy-policy" id="apPrivacyLink">
+      Read Privacy Policy
+    </a>
+
+    <hr>
+
+    <h3>Manage your data</h3>
+
+    <p>
+      Permanently delete your saved applications,
+      essays, documents and community contributions.
+      Your login account will remain active.
+    </p>
+
+    <button id="apDeleteData">
+      Delete My Data
+    </button>
+
+    <p id="apDeleteStatus" role="status"></p>
+  `;
+
+  document.getElementById('profile').append(settings);
+
+  // DARK MODE
+
+  const toggle = document.getElementById('apDarkToggle');
+
+  function setTheme(dark) {
+
+    document.documentElement.classList.toggle(
+      'ap-dark', dark
+    );
+
+    localStorage.setItem(
+      'applypilot-theme',
+      dark ? 'dark' : 'light'
+    );
+
+    toggle.textContent = dark
+      ? 'Switch to light mode'
+      : 'Switch to dark mode';
+  }
+
+  setTheme(
+    localStorage.getItem('applypilot-theme') === 'dark'
+  );
+
+  toggle.onclick = () => {
+
+    setTheme(
+      !document.documentElement.classList.contains(
+        'ap-dark'
+      )
+    );
+
+  };
+
+  // PRIVACY POLICY
+
+  const privacy = document.createElement('dialog');
+
+  privacy.id = 'apPrivacy';
+
+  privacy.innerHTML = `
+    <h2>ApplyPilot Privacy Policy</h2>
+
+    <h3>Information we collect</h3>
+
+    <p>
+      ApplyPilot stores your account email,
+      college selections, application information,
+      activities, essays, uploaded documents
+      and community contributions.
+    </p>
+
+    <h3>How information is used</h3>
+
+    <p>
+      Your information is used to help you organize
+      and manage college applications.
+      Supabase provides authentication,
+      database and document storage services.
+      Information submitted to AI features may
+      be processed by an external AI provider.
+    </p>
+
+    <h3>Who can access your information?</h3>
+
+    <p>
+      Private application information is restricted
+      to your account through database security
+      policies. Application admins and moderators
+      do not receive permission to read your
+      private application records.
+    </p>
+
+    <p>
+      Community tips are visible to signed-in users
+      unless hidden. Moderators and admins can
+      review reports and hide inappropriate posts.
+      Database operators may have technical access.
+    </p>
+
+    <h3>Your choices</h3>
+
+    <p>
+      You can manage your information and use
+      Delete My Data to remove your saved
+      applications, documents, posts and reports.
+      Your login account and role records remain.
+      External backups, previously downloaded copies
+      and provider records may not be removed.
+    </p>
+
+    <h3>Local storage</h3>
+
+    <p>
+      ApplyPilot uses browser storage for local
+      application backups and appearance preferences.
+    </p>
+
+    <button class="btn" id="apClosePrivacy">
+      Close
+    </button>
+  `;
+
+  document.body.append(privacy);
+
+  document.getElementById('apPrivacyLink')
+    .onclick = event => {
+
+      event.preventDefault();
+      privacy.showModal();
+
+    };
+
+  document.getElementById('apClosePrivacy')
+    .onclick = () => privacy.close();
+
+  // DELETE MY DATA
+
+  const deleteButton =
+    document.getElementById('apDeleteData');
+
+  const status =
+    document.getElementById('apDeleteStatus');
+
+  function checked(result) {
+
+    if (result.error) throw result.error;
+
+    return result.data;
+
+  }
+
+  deleteButton.onclick = async () => {
+
+    const confirmation = prompt(
+      'This permanently deletes your saved content. ' +
+      'Type DELETE to confirm.'
+    );
+
+    if (confirmation !== 'DELETE') return;
+
+    deleteButton.disabled = true;
+
+    let deletionStarted = false;
+
+    try {
+
+      const account = checked(
+        await db.auth.getUser()
+      ).user;
+
+      if (!account) {
+        throw Error('Please sign in first.');
+      }
+
+      const uid = account.id;
+
+      status.textContent = 'Deleting your data...';
+
+      // Stop automatic cloud saving.
+
+      ready = false;
+      clearTimeout(syncTimer);
+      deletionStarted = true;
+
+      if (syncPromise) {
+        await syncPromise;
+      }
+
+      clearTimeout(syncTimer);
+
+      // Delete uploaded documents in batches.
+
+      const bucket = db.storage.from(
+        'application-documents'
+      );
+
+      while (true) {
+
+        const files = checked(
+          await bucket.list(uid, {
+            limit: 100,
+            offset: 0
+          })
+        );
+
+        if (!files.length) break;
+
+        checked(
+          await bucket.remove(
+            files.map(file => uid + '/' + file.name)
+          )
+        );
+
+        const remaining = checked(
+          await bucket.list(uid, {
+            limit: 100,
+            offset: 0
+          })
+        );
+
+        if (
+          remaining.length &&
+          remaining[0].name === files[0].name
+        ) {
+          throw Error('Document deletion could not be verified.');
+        }
+      }
+
+      // Delete community contributions and saved data.
+
+      for (const table of [
+        'reports',
+        'posts',
+        'applypilot_data'
+      ]) {
+
+        checked(
+          await db.from(table)
+            .delete()
+            .eq('user_id', uid)
+        );
+
+        const remaining = checked(
+          await db.from(table)
+            .select('user_id')
+            .eq('user_id', uid)
+            .limit(1)
+        );
+
+        if (remaining.length) {
+          throw Error(
+            'Could not remove all records from ' + table
+          );
+        }
+      }
+
+      // Remove local backups.
+
+      localStorage.removeItem(
+        'applypilot-cloud-cache-' + uid
+      );
+
+      localStorage.removeItem(
+        'applypilot-cloud-cache-' + uid + '-pending'
+      );
+
+      data = blankData();
+
+      checked(await db.auth.signOut());
+
+      alert(
+        'Your saved data has been deleted. ' +
+        'You can sign in again with the same account.'
+      );
+
+      location.reload();
+
+    } catch (error) {
+
+      status.textContent =
+        'Deletion could not be completed: ' +
+        error.message +
+        (deletionStarted
+          ? ' Some data may already be deleted. Retry before leaving.'
+          : '');
+
+      deleteButton.disabled = false;
+
+    }
+  };
+
+})();
+</script>
 
 </body>
 </html>
